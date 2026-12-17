@@ -166,9 +166,9 @@ function landingPage() {
   });
 }
 
-function connectedPage({ locationId } = {}) {
-  const disconnect = locationId
-    ? `<p class="muted">To disconnect, <a href="/disconnect?locationId=${encodeURIComponent(locationId)}">open the disconnect page</a> or use the Rewuu Feedback Forms page in your left navigation.</p>`
+function connectedPage({ id } = {}) {
+  const disconnect = id
+    ? `<p class="muted">To disconnect, <a href="/disconnect?locationId=${encodeURIComponent(id)}">open the disconnect page</a> or use the Rewuu Feedback Forms page in your left navigation.</p>`
     : '';
   return page({
     title: 'Rewuu Feedback Forms is connected',
@@ -329,56 +329,59 @@ export function normalizeTokenRecord(data, nowMs = Date.now()) {
   };
 }
 
+/** POST to the token endpoint. HighLevel docs show JSON; the official template uses form encoding — try both. */
+async function postToken(fetchImpl, tokenUrl, body) {
+  const attempts = [
+    {
+      headers: { 'content-type': 'application/json', accept: 'application/json' },
+      body: JSON.stringify(body),
+    },
+    {
+      headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' },
+      body: new URLSearchParams(body).toString(),
+    },
+  ];
+  let last = { ok: false, status: 0, error: 'token_exchange_failed' };
+  for (const attempt of attempts) {
+    const response = await fetchImpl(tokenUrl, { method: 'POST', headers: attempt.headers, body: attempt.body });
+    let payload = null;
+    try {
+      payload = await response.json();
+    } catch {
+      payload = null;
+    }
+    if (response.ok && payload && payload.access_token) {
+      return { ok: true, data: payload };
+    }
+    last = { ok: false, status: response.status, error: payload?.error || payload?.message || 'token_exchange_failed' };
+    // Only fall back to the other encoding when the body/format was rejected.
+    if (![400, 415, 422].includes(response.status)) break;
+  }
+  return last;
+}
+
 /** Exchange a HighLevel authorization code for an access/refresh token pair. */
 export async function exchangeCode({ fetchImpl = fetch, tokenUrl = DEFAULT_TOKEN_URL, clientId, clientSecret, code, redirectUri, userType = 'Location' }) {
-  const response = await fetchImpl(tokenUrl, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', accept: 'application/json' },
-    body: JSON.stringify({
-      client_id: clientId,
-      client_secret: clientSecret,
-      grant_type: 'authorization_code',
-      code,
-      user_type: userType,
-      redirect_uri: redirectUri,
-    }),
+  return postToken(fetchImpl, tokenUrl, {
+    client_id: clientId,
+    client_secret: clientSecret,
+    grant_type: 'authorization_code',
+    code,
+    user_type: userType,
+    redirect_uri: redirectUri,
   });
-  let payload = null;
-  try {
-    payload = await response.json();
-  } catch {
-    payload = null;
-  }
-  if (!response.ok || !payload || !payload.access_token) {
-    return { ok: false, status: response.status, error: payload?.error || payload?.message || 'token_exchange_failed' };
-  }
-  return { ok: true, data: payload };
 }
 
 /** Refresh an access token using the stored refresh token. */
 export async function refreshAccessToken({ fetchImpl = fetch, tokenUrl = DEFAULT_TOKEN_URL, clientId, clientSecret, refreshToken, redirectUri, userType = 'Location' }) {
-  const response = await fetchImpl(tokenUrl, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', accept: 'application/json' },
-    body: JSON.stringify({
-      client_id: clientId,
-      client_secret: clientSecret,
-      grant_type: 'refresh_token',
-      refresh_token: refreshToken,
-      user_type: userType,
-      redirect_uri: redirectUri,
-    }),
+  return postToken(fetchImpl, tokenUrl, {
+    client_id: clientId,
+    client_secret: clientSecret,
+    grant_type: 'refresh_token',
+    refresh_token: refreshToken,
+    user_type: userType,
+    redirect_uri: redirectUri,
   });
-  let payload = null;
-  try {
-    payload = await response.json();
-  } catch {
-    payload = null;
-  }
-  if (!response.ok || !payload || !payload.access_token) {
-    return { ok: false, status: response.status, error: payload?.error || payload?.message || 'refresh_failed' };
-  }
-  return { ok: true, data: payload };
 }
 
 /** Call the HighLevel Uninstall API for this installation. */
@@ -505,17 +508,21 @@ export function createWorker({ fetchImpl = fetch, webhookPublicKeys = GHL_WEBHOO
         redirectUri: redirectUriFor(env, url),
         userType: 'Location',
       });
-    } catch {
+    } catch (error) {
+      console.log('ghl_token_exchange_error', error?.message || String(error));
       return connectErrorPage();
     }
-    if (!result.ok) return connectErrorPage();
+    if (!result.ok) {
+      console.log('ghl_token_exchange_failed', result.status, result.error);
+      return connectErrorPage();
+    }
 
     const record = normalizeTokenRecord(result.data);
     const id = record.locationId || record.companyId;
     if (id && env.GHL_KV) {
       await env.GHL_KV.put(installKey(id), JSON.stringify(record));
     }
-    return connectedPage({ locationId: record.locationId || undefined });
+    return connectedPage({ id: record.locationId || record.companyId || undefined });
   }
 
   async function handleApp(request, env) {
@@ -543,7 +550,7 @@ export function createWorker({ fetchImpl = fetch, webhookPublicKeys = GHL_WEBHOO
 
   async function handleDisconnectPage(request, env) {
     const url = new URL(request.url);
-    const locationId = (url.searchParams.get('locationId') || '').trim();
+    const locationId = (url.searchParams.get('locationId') || url.searchParams.get('companyId') || '').trim();
     if (!locationId) {
       return page({
         title: 'Rewuu Feedback Forms',
@@ -564,7 +571,7 @@ export function createWorker({ fetchImpl = fetch, webhookPublicKeys = GHL_WEBHOO
     } catch {
       return page({ title: 'Could not disconnect', badge: 'Not disconnected', status: 'err', statusCode: 400, body: '<p>Invalid request.</p>' });
     }
-    const locationId = String(form.get('locationId') || '').trim();
+    const locationId = String(form.get('locationId') || form.get('companyId') || '').trim();
     if (!locationId) return disconnectErrorPage();
 
     const key = installKey(locationId);

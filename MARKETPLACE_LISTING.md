@@ -68,8 +68,8 @@ Free. Business model: Free. No billing URL, no paid plan.
 
 ## Review details
 
-- **End-to-end demo (Loom):** <Loom share link>
-- **Scopes demo:** <Loom share link or short clip showing the oauth.write permission>
+- **End-to-end demo (Loom):** https://www.loom.com/share/04c9029bbc9744b680504d382e1144b9
+- **Scopes demo (Loom):** https://www.loom.com/share/8b73a2b8aeec44a28650f1d6e3909df2
 - **Additional details:** Rewuu Feedback Forms is a lightweight companion app: it connects the account through HighLevel OAuth, adds a Custom Page in the left navigation that links to https://rewuu.com, and supports a clean disconnect through the HighLevel Uninstall API. It requests only the oauth.write scope, which is needed to disconnect cleanly. It stores only the OAuth token for the installation in Cloudflare Workers KV; no customer data is stored.
 
 ### Demo outline (for the Loom recording)
