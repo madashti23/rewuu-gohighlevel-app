@@ -1,0 +1,25 @@
+# Cloudflare Worker configuration for the Rewuu Feedback Forms GoHighLevel app.
+# Deploy on the Workers Free plan: one KV namespace, no paid features, zero dependencies.
+
+name = "rewuu-gohighlevel-app"
+main = "src/worker.js"
+compatibility_date = "2026-12-01"
+workers_dev = true
+
+[vars]
+REWUU_SITE_URL = "https://rewuu.com"
+REWUU_PRIVACY_URL = "https://rewuu.com/privacy"
+GHL_TOKEN_URL = "https://services.leadconnectorhq.com/oauth/token"
+GHL_API_BASE = "https://services.leadconnectorhq.com"
+GHL_INSTALL_URL = "https://marketplace.gohighlevel.com/oauth/chooselocation"
+GHL_REDIRECT_URI = "https://rewuu-gohighlevel-app.madashti23.workers.dev/oauth/callback"
+
+# KV namespace for installations (install:<locationId> -> token record) and single-use OAuth state.
+[[kv_namespaces]]
+binding = "GHL_KV"
+id = "d1ac0d0a989f4328861e304cb682ed14"
+
+# Secrets — set with `npx wrangler secret put <NAME>` and never commit them:
+#   GHL_CLIENT_ID       Client ID from the HighLevel developer portal (app -> Advanced Settings -> Auth -> Client Keys)
+#   GHL_CLIENT_SECRET   Client Secret from the same screen (shown once)
+#   GHL_APP_ID          The HighLevel Marketplace app id
